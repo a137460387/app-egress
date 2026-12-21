@@ -864,6 +864,7 @@ import (
 	"log"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"appegress/internal/dialer"
@@ -907,16 +908,36 @@ func (s *Server) Serve(ctx context.Context) error {
 
 type counted struct {
 	net.Conn
-	n int64
+	n atomic.Int64
 }
 
-func (c *counted) Read(p []byte) (int, error)  { n, e := c.Conn.Read(p); c.n += int64(n); return n, e }
-func (c *counted) Write(p []byte) (int, error) { n, e := c.Conn.Write(p); c.n += int64(n); return n, e }
+func (c *counted) Read(p []byte) (int, error)  { n, e := c.Conn.Read(p); c.n.Add(int64(n)); return n, e }
+func (c *counted) Write(p []byte) (int, error) { n, e := c.Conn.Write(p); c.n.Add(int64(n)); return n, e }
+
+// closeWrite 半关闭: 保留对向数据流, 避免截断依赖半关闭的协议
+func closeWrite(c net.Conn) {
+	if tc, ok := c.(*net.TCPConn); ok {
+		tc.CloseWrite()
+	} else {
+		c.Close()
+	}
+}
 
 func (s *Server) handle(client net.Conn) {
 	defer client.Close()
 	client.SetDeadline(time.Now().Add(30 * time.Second))
-	if methods, err := socks5.ReadGreeting(client); err != nil || len(methods) == 0 {
+	methods, err := socks5.ReadGreeting(client)
+	if err != nil || len(methods) == 0 {
+		return
+	}
+	hasNoAuth := false
+	for _, m := range methods {
+		if m == socks5.MethodNoAuth {
+			hasNoAuth = true
+		}
+	}
+	if !hasNoAuth {
+		client.Write([]byte{5, 0xFF})
 		return
 	}
 	if err := socks5.SelectMethod(client, socks5.MethodNoAuth); err != nil {
@@ -942,9 +963,11 @@ func (s *Server) handle(client net.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	up, err := s.Egress.Dial(ctx, "tcp", target)
 	cancel()
+	egressLabel := s.Egress.Iface
 	if err != nil && s.Fallback {
-		s.Log.Printf("FALLBACK %s via WiFi: %v", target, err)
+		s.Log.Printf("FALLBACK %s via default route: %v", target, err)
 		up, err = net.DialTimeout("tcp", target, 15*time.Second)
+		egressLabel = "default(WiFi)"
 	}
 	if err != nil {
 		s.Log.Printf("REFUSE %s via %s: %v", target, s.Egress.Iface, err)
@@ -960,10 +983,10 @@ func (s *Server) handle(client net.Conn) {
 	cc, uc := &counted{Conn: client}, &counted{Conn: up}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); io.Copy(uc, cc); up.Close() }()
-	go func() { defer wg.Done(); io.Copy(cc, uc); client.Close() }()
+	go func() { defer wg.Done(); io.Copy(uc, cc); closeWrite(up) }()
+	go func() { defer wg.Done(); io.Copy(cc, uc); closeWrite(client) }()
 	wg.Wait()
-	s.Log.Printf("OK %s via %s bytes=%d/%d", target, s.Egress.Iface, cc.n, uc.n)
+	s.Log.Printf("OK %s via %s bytes=%d/%d", target, egressLabel, cc.n.Load(), uc.n.Load())
 }
 ```
 
