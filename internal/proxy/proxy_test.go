@@ -149,7 +149,8 @@ func TestProxyFallbackWhenIfaceMissing(t *testing.T) {
 	}
 	addr := pln.Addr().String()
 	pln.Close()
-	s := &Server{Listen: addr, Egress: &dialer.Egress{Iface: "no-such-iface-xyz"}, Fallback: true, Log: log.New(io.Discard, "", 0)}
+	s := &Server{Listen: addr, Egress: &dialer.Egress{Iface: "no-such-iface-xyz"}, Log: log.New(io.Discard, "", 0)}
+	s.Fallback.Store(true)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.Serve(ctx)

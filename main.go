@@ -85,7 +85,8 @@ func run() {
 		wg.Add(1)
 		go func(l config.Listener) {
 			defer wg.Done()
-			s := &proxy.Server{Listen: l.Listen, Egress: &dialer.Egress{Iface: l.Iface}, Fallback: l.Fallback, Log: logger}
+			s := &proxy.Server{Listen: l.Listen, Egress: &dialer.Egress{Iface: l.Iface}, Log: logger}
+			s.Fallback.Store(l.Fallback)
 			if err := s.Serve(ctx); err != nil {
 				logger.Printf("listener %s: %v", l.Listen, err)
 				failed.Store(true)

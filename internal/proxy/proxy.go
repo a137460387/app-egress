@@ -18,7 +18,7 @@ import (
 type Server struct {
 	Listen   string
 	Egress   *dialer.Egress
-	Fallback bool
+	Fallback atomic.Bool
 	Log      *log.Logger
 }
 
@@ -112,7 +112,7 @@ func (s *Server) handle(client net.Conn) {
 	up, err := s.Egress.Dial(ctx, "tcp", target)
 	cancel()
 	egressLabel := s.Egress.Iface
-	if err != nil && s.Fallback {
+	if err != nil && s.Fallback.Load() {
 		s.Log.Printf("FALLBACK %s via default route: %v", target, err)
 		up, err = net.DialTimeout("tcp", target, 15*time.Second)
 		egressLabel = "default(WiFi)"
