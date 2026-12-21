@@ -12,6 +12,7 @@ type Listener struct {
 	Listen   string `yaml:"listen"`
 	Iface    string `yaml:"iface"`
 	Protocol string `yaml:"protocol"`
+	Fallback bool   `yaml:"fallback"`
 }
 
 type Config struct {

@@ -25,13 +25,24 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+func TestLoadFallback(t *testing.T) {
+	c, err := Load(write(t, "listeners:\n  - listen: 127.0.0.1:1080\n    iface: x\n    protocol: socks5\n    fallback: true\n"))
+	if err != nil || !c.Listeners[0].Fallback {
+		t.Fatalf("fallback parse: %+v err=%v", c, err)
+	}
+	c2, err := Load(write(t, "listeners:\n  - listen: 127.0.0.1:1080\n    iface: x\n    protocol: socks5\n"))
+	if err != nil || c2.Listeners[0].Fallback {
+		t.Fatalf("default must be false: %+v err=%v", c2, err)
+	}
+}
+
 func TestLoadRejects(t *testing.T) {
 	bad := []string{
 		"", // 无 listener
-		"listeners:\n  - listen: 0.0.0.0:1080\n    iface: x\n    protocol: socks5\n", // 非回环监听
+		"listeners:\n  - listen: 0.0.0.0:1080\n    iface: x\n    protocol: socks5\n",      // 非回环监听
 		"listeners:\n  - listen: 127.0.0.1:1080\n    iface: \"\"\n    protocol: socks5\n", // 空网卡
-		"listeners:\n  - listen: 127.0.0.1:1080\n    iface: x\n    protocol: http\n", // 不支持协议
-		"listeners:\n  - listen: 127.0.0.1\n    iface: x\n    protocol: socks5\n", // 缺端口
+		"listeners:\n  - listen: 127.0.0.1:1080\n    iface: x\n    protocol: http\n",      // 不支持协议
+		"listeners:\n  - listen: 127.0.0.1\n    iface: x\n    protocol: socks5\n",         // 缺端口
 	}
 	for i, s := range bad {
 		if _, err := Load(write(t, s)); err == nil {
