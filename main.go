@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -80,7 +81,7 @@ func main() {
 				err = firefox.WritePACAt(pacPath, *port)
 			}
 			if err == nil {
-				err = firefox.WritePACUserJS(dir, "file:///"+filepath.ToSlash(pacPath))
+				err = firefox.WritePACUserJS(dir, (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(pacPath)}).String())
 			}
 		} else {
 			err = firefox.WriteUserJS(dir, *port)

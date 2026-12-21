@@ -18,7 +18,7 @@ fallback 开关（仅本次会话）、登录时自启开关（写 HKCU Run，�
 ## PAC 直连回退（可选，fail-open）
 `.\appegress.exe init-firefox -pac` 后重启火狐：代理不可达（退出托盘/崩溃）时火狐自动直连 WiFi。
 代价：任何代理故障都暴露 WiFi IP；Firefox 对不可达代理有重试冷却，代理恢复后最长 30 分钟才回手机出口。
-恢复 fail-closed：`.\appegress.exe init-firefox`（手动 SOCKS）或 `-remove` 后重启火狐。
+恢复 fail-closed：`.\appegress.exe init-firefox`（手动 SOCKS）后重启火狐；恢复直连（无代理）：`-remove` 后重启火狐。
 
 ## 行为约定
 - 手机换 IP：每连接按网卡名重解析，自愈，无需重启。

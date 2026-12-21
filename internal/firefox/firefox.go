@@ -55,7 +55,7 @@ func WriteUserJS(dir string, port int) error {
 		return err
 	}
 	content := fmt.Sprintf(`// AppEgress: 火狐全部流量走本地 SOCKS5 -> 手机 USB 共享网卡
-// 删除本文件并重启火狐即恢复直连 (或 appegress init-firefox -remove)
+// 恢复直连: appegress init-firefox -remove 后重启火狐 (仅删本文件不回滚已写入的 prefs)
 user_pref("network.proxy.type", 1);
 user_pref("network.proxy.socks", "127.0.0.1");
 user_pref("network.proxy.socks_port", %d);
@@ -90,7 +90,7 @@ func WritePACUserJS(dir, pacURL string) error {
 		return err
 	}
 	content := fmt.Sprintf(`// AppEgress: PAC fail-open (代理不可达时直连, 会暴露 WiFi IP)
-// 删除本文件并重启火狐即恢复直连 (或 appegress init-firefox -remove)
+// 恢复直连: appegress init-firefox -remove 后重启火狐 (仅删本文件不回滚已写入的 prefs)
 user_pref("network.proxy.type", 2);
 user_pref("network.proxy.autoconfig_url", "%s");
 user_pref("media.peerconnection.enabled", false);
