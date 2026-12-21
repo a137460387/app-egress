@@ -24,14 +24,23 @@
 3. **SOCKS5 服务端**：RFC1928，NO-AUTH + CONNECT；域名由代理侧解析（走系统 DNS）。
 4. **出口拨号器**：`net.Dialer{LocalAddr: 手机网卡IP}`，并在 `Control` 中设 `IP_UNICAST_IF` 双保险（是否必需由 spike 定）。
 5. **转发与日志**：双向 `io.Copy`；每连接记录时间/目标/出口 IP/字节数。
-6. **`setup-iface` 子命令（一次性，需管理员）**：`Set-NetIPInterface` 把手机 NDIS 网卡跃点设 500、WLAN 设 10；打印前后默认路由供核对。手机共享子网随机（实测网关 <手机网关-1>，非传统 192.168.42.x），故一切按**网卡名**定位，不写死 IP。
+6. **`setup-iface` 子命令（一次性，需管理员）**：`Set-NetIPInterface` 把手机 NDIS 网卡跃点设 500、WLAN 设 10；**随后重连 WLAN 并复测默认出口**（见 §4 陷阱）；打印前后默认路由供核对。手机共享子网随机（实测网关 <手机网关-1>，非传统 192.168.42.x），故一切按**网卡名**定位，不写死 IP。
 
 数据流：火狐 → `127.0.0.1:1080`（SOCKS5）→ 代理拨号（绑手机 IP）→ 手机 NDIS 网卡 → 运营商网络。
 
-## 4. 核心前提与 spike（实现第 0 步）
+## 4. 核心前提（已验证，2026-12-21）
 
-**待验证**：Windows 强主机模型下，绑定源 IP 是否强制流量从对应网卡出去。
-spike：Go 小程序分别绑 WiFi IP 与手机 IP 请求 ip.sb，对比出口公网 IP。若不成立，改用/叠加 Winsock `IP_UNICAST_IF`（Vista+ 支持，常量值以头文件为准）。spike 结论写入 README。
+结论：**绑定源 IP 即可强制出口网卡**，`IP_UNICAST_IF` 同样有效，作双保险。
+证据（`scripts/spike_unicast_if.py`，WiFi 为默认出口时）：
+
+| 拨号方式 | 公网出口 |
+|---|---|
+| 直连 | <WiFi公网IP>（WiFi 宽带） |
+| 仅绑手机 IP <手机网卡IP-1> | <手机公网IP-A>（手机电信卡） |
+| 仅 `IP_UNICAST_IF`=29 | <手机公网IP-A> |
+| 两者叠加 | <手机公网IP-A> |
+
+**实测陷阱**：`Set-NetIPInterface` 改跃点后路由表数值立即正确，但 TCP/IP 栈可能仍按旧选路转发（本次实测跃点 10/500 后默认出口仍为手机）；**重连 WLAN（disable/enable 后 `netsh wlan connect`）才生效**。`setup-iface` 必须包含 WLAN 重连与出口复测，不能只改跃点。
 
 ## 5. 火狐侧配置（一次性，手动，README 给步骤）
 
