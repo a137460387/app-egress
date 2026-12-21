@@ -59,6 +59,51 @@ user_pref("network.http.http3.enabled", false);
 	return os.WriteFile(userJS, []byte(content), 0o644)
 }
 
+const PACName = "proxy.pac"
+
+func PACPath() (string, error) {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "AppEgress", PACName), nil
+}
+
+func WritePACAt(path string, port int) error {
+	content := fmt.Sprintf("function FindProxyForURL(url, host) {\n  return \"SOCKS5 127.0.0.1:%d; DIRECT\";\n}\n", port)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+func WritePACUserJS(dir, pacURL string) error {
+	content := fmt.Sprintf(`// AppEgress: PAC fail-open (代理不可达时直连, 会暴露 WiFi IP)
+// 删除本文件并重启火狐即恢复直连 (或 appegress init-firefox -remove)
+user_pref("network.proxy.type", 2);
+user_pref("network.proxy.autoconfig_url", "%s");
+user_pref("media.peerconnection.enabled", false);
+user_pref("network.http.http3.enabled", false);
+`, pacURL)
+	return os.WriteFile(filepath.Join(dir, UserJSName), []byte(content), 0o644)
+}
+
+func removePACAt(path string) error {
+	err := os.Remove(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func RemovePAC() error {
+	p, err := PACPath()
+	if err != nil {
+		return err
+	}
+	return removePACAt(p)
+}
+
 func RemoveUserJS(dir string) error {
 	userJS := filepath.Join(dir, UserJSName)
 	b, err := os.ReadFile(userJS)

@@ -106,6 +106,51 @@ func TestRemoveRestoresBackupAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestWritePACAtContent(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "sub", "proxy.pac")
+	if err := WritePACAt(p, 1080); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "SOCKS5 127.0.0.1:1080; DIRECT") || !strings.Contains(s, "function FindProxyForURL(url, host)") {
+		t.Fatalf("pac content: %s", s)
+	}
+}
+
+func TestWritePACUserJSPrefs(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePACUserJS(dir, "file:///C:/Users/x/AppData/Roaming/AppEgress/proxy.pac"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, UserJSName))
+	s := string(b)
+	for _, want := range []string{`network.proxy.type", 2`, `network.proxy.autoconfig_url", "file:///C:/Users/x/AppData/Roaming/AppEgress/proxy.pac"`, `media.peerconnection.enabled", false`, `network.http.http3.enabled", false`} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+}
+
+func TestRemovePACIdempotent(t *testing.T) {
+	p := filepath.Join(t.TempDir(), PACName)
+	if err := WritePACAt(p, 1080); err != nil {
+		t.Fatal(err)
+	}
+	if err := removePACAt(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("pac should be gone")
+	}
+	if err := removePACAt(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWriteOwnUserJSNoBak(t *testing.T) {
 	dir := t.TempDir()
 	for _, port := range []int{1080, 1081} {
