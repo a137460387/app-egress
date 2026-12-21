@@ -134,5 +134,5 @@ func (s *Server) handle(client net.Conn) {
 	go func() { defer wg.Done(); io.Copy(uc, cc); closeWrite(up) }()
 	go func() { defer wg.Done(); io.Copy(cc, uc); closeWrite(client) }()
 	wg.Wait()
-	s.Log.Printf("OK %s via %s bytes=%d", target, egressLabel, cc.n.Load()+uc.n.Load())
+	s.Log.Printf("OK %s via %s bytes=%d", target, egressLabel, cc.n.Load())
 }
