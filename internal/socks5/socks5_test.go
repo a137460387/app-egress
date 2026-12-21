@@ -2,6 +2,7 @@ package socks5
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 )
 
@@ -46,6 +47,17 @@ func TestReadRequestBad(t *testing.T) {
 	}
 	if _, err := ReadRequest(bytes.NewReader([]byte{5, 1, 0, 9, 0})); err == nil {
 		t.Fatal("expected atyp error")
+	}
+}
+
+func TestReadRequestTypedErrors(t *testing.T) {
+	_, err := ReadRequest(bytes.NewReader([]byte{5, 2, 0, 1, 1, 2, 3, 4, 0, 80}))
+	if !errors.Is(err, ErrCmdNotSupported) {
+		t.Fatalf("cmd err=%v", err)
+	}
+	_, err = ReadRequest(bytes.NewReader([]byte{5, 1, 0, 9, 0}))
+	if !errors.Is(err, ErrAddrNotSupported) {
+		t.Fatalf("atyp err=%v", err)
 	}
 }
 

@@ -2,6 +2,7 @@ package socks5
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,11 @@ const (
 	RepGeneralFail      = 1
 	RepCmdNotSupported  = 7
 	RepAddrNotSupported = 8
+)
+
+var (
+	ErrCmdNotSupported  = errors.New("socks5: command not supported")
+	ErrAddrNotSupported = errors.New("socks5: address type not supported")
 )
 
 type Request struct {
@@ -55,7 +61,7 @@ func ReadRequest(r io.Reader) (*Request, error) {
 		return nil, fmt.Errorf("bad version %d", h[0])
 	}
 	if h[1] != CmdConnect {
-		return nil, fmt.Errorf("unsupported cmd %d", h[1])
+		return nil, fmt.Errorf("%w: %d", ErrCmdNotSupported, h[1])
 	}
 	var host string
 	switch h[3] {
@@ -82,7 +88,7 @@ func ReadRequest(r io.Reader) (*Request, error) {
 		}
 		host = net.IP(b).String()
 	default:
-		return nil, fmt.Errorf("unsupported atyp %d", h[3])
+		return nil, fmt.Errorf("%w: %d", ErrAddrNotSupported, h[3])
 	}
 	p, err := readExact(r, 2)
 	if err != nil {
