@@ -55,8 +55,12 @@ type counted struct {
 	n atomic.Int64
 }
 
-func (c *counted) Read(p []byte) (int, error)  { n, e := c.Conn.Read(p); c.n.Add(int64(n)); return n, e }
-func (c *counted) Write(p []byte) (int, error) { n, e := c.Conn.Write(p); c.n.Add(int64(n)); return n, e }
+func (c *counted) Read(p []byte) (int, error) { n, e := c.Conn.Read(p); c.n.Add(int64(n)); return n, e }
+func (c *counted) Write(p []byte) (int, error) {
+	n, e := c.Conn.Write(p)
+	c.n.Add(int64(n))
+	return n, e
+}
 
 // closeWrite 半关闭: 保留对向数据流, 避免截断依赖半关闭的协议
 func closeWrite(c net.Conn) {
