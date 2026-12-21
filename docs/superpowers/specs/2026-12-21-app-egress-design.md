@@ -12,6 +12,7 @@
 ## 2. 非目标（二期再做）
 
 - 透明按进程分流（WinDivert/WFP）、UDP/QUIC 代理、托盘 GUI、配置热加载、per-listener DNS、多应用规则。
+- WiFi→手机自动故障切换（failover）：默认不做。WiFi **掉线**时 Windows 原生会切到手机默认路由（OS 行为，非本项目保证）；WiFi **连着但无网**时不保证切换。二期做可选开关：探测 WiFi 无网→临时调高 WLAN 跃点，恢复后切回；需管理员，且全机走手机会耗流量，故必须显式开启。
 - 不做「仅隐私窗口走手机」：已查证火狐隐私窗口与普通窗口同 profile、同网络栈，仅任务栏 AUMID 分组不同（firefox 源码 `widget/windows/WinTaskbar.cpp` 的 `;PrivateBrowsingAUMID` 后缀），网络层不可区分。
 
 ## 3. 架构
