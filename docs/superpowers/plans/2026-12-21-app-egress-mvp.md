@@ -295,6 +295,7 @@ package socks5
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 )
 
@@ -342,6 +343,17 @@ func TestReadRequestBad(t *testing.T) {
 	}
 }
 
+func TestReadRequestTypedErrors(t *testing.T) {
+	_, err := ReadRequest(bytes.NewReader([]byte{5, 2, 0, 1, 1, 2, 3, 4, 0, 80}))
+	if !errors.Is(err, ErrCmdNotSupported) {
+		t.Fatalf("cmd err=%v", err)
+	}
+	_, err = ReadRequest(bytes.NewReader([]byte{5, 1, 0, 9, 0}))
+	if !errors.Is(err, ErrAddrNotSupported) {
+		t.Fatalf("atyp err=%v", err)
+	}
+}
+
 func TestReply(t *testing.T) {
 	var b bytes.Buffer
 	if err := Reply(&b, RepSuccess); err != nil {
@@ -366,6 +378,7 @@ package socks5
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -378,6 +391,11 @@ const (
 	RepGeneralFail     = 1
 	RepCmdNotSupported = 7
 	RepAddrNotSupported = 8
+)
+
+var (
+	ErrCmdNotSupported  = errors.New("socks5: command not supported")
+	ErrAddrNotSupported = errors.New("socks5: address type not supported")
 )
 
 type Request struct {
@@ -419,7 +437,7 @@ func ReadRequest(r io.Reader) (*Request, error) {
 		return nil, fmt.Errorf("bad version %d", h[0])
 	}
 	if h[1] != CmdConnect {
-		return nil, fmt.Errorf("unsupported cmd %d", h[1])
+		return nil, fmt.Errorf("%w: %d", ErrCmdNotSupported, h[1])
 	}
 	var host string
 	switch h[3] {
@@ -446,7 +464,7 @@ func ReadRequest(r io.Reader) (*Request, error) {
 		}
 		host = net.IP(b).String()
 	default:
-		return nil, fmt.Errorf("unsupported atyp %d", h[3])
+		return nil, fmt.Errorf("%w: %d", ErrAddrNotSupported, h[3])
 	}
 	p, err := readExact(r, 2)
 	if err != nil {
@@ -826,6 +844,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -883,7 +902,7 @@ func (c *counted) Write(p []byte) (int, error) { n, e := c.Conn.Write(p); c.n +=
 func (s *Server) handle(client net.Conn) {
 	defer client.Close()
 	client.SetDeadline(time.Now().Add(30 * time.Second))
-	if _, err := socks5.ReadGreeting(client); err != nil {
+	if methods, err := socks5.ReadGreeting(client); err != nil || len(methods) == 0 {
 		return
 	}
 	if err := socks5.SelectMethod(client, socks5.MethodNoAuth); err != nil {
@@ -891,7 +910,18 @@ func (s *Server) handle(client net.Conn) {
 	}
 	req, err := socks5.ReadRequest(client)
 	if err != nil {
-		socks5.Reply(client, socks5.RepCmdNotSupported)
+		rep := byte(socks5.RepGeneralFail)
+		switch {
+		case errors.Is(err, socks5.ErrCmdNotSupported):
+			rep = socks5.RepCmdNotSupported
+		case errors.Is(err, socks5.ErrAddrNotSupported):
+			rep = socks5.RepAddrNotSupported
+		}
+		socks5.Reply(client, rep)
+		return
+	}
+	if req.Host == "" {
+		socks5.Reply(client, socks5.RepAddrNotSupported)
 		return
 	}
 	target := fmt.Sprintf("%s:%d", req.Host, req.Port)
