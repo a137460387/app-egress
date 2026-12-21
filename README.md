@@ -15,6 +15,11 @@ Windows 按应用选出口网卡：火狐走手机 USB 共享（手机卡流量�
 fallback 开关（仅本次会话）、登录时自启开关（写 HKCU Run，勾一次持久）、退出。
 单实例：重复启动会被拒绝。退出托盘即停止代理。
 
+## PAC 直连回退（可选，fail-open）
+`.\appegress.exe init-firefox -pac` 后重启火狐：代理不可达（退出托盘/崩溃）时火狐自动直连 WiFi。
+代价：任何代理故障都暴露 WiFi IP；Firefox 对不可达代理有重试冷却，代理恢复后最长 30 分钟才回手机出口。
+恢复 fail-closed：`.\appegress.exe init-firefox`（手动 SOCKS）或 `-remove` 后重启火狐。
+
 ## 行为约定
 - 手机换 IP：每连接按网卡名重解析，自愈，无需重启。
 - 手机断线/网卡消失：默认配置下火狐连接被拒绝，**绝不回退 WiFi**；系统 WiFi 不受影响。

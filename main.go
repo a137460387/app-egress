@@ -61,6 +61,7 @@ func main() {
 		fs := flag.NewFlagSet("init-firefox", flag.ExitOnError)
 		port := fs.Int("port", 1080, "socks port")
 		remove := fs.Bool("remove", false, "remove user.js")
+		pac := fs.Bool("pac", false, "PAC fail-open mode")
 		fs.Parse(os.Args[1:])
 		base := filepath.Join(os.Getenv("APPDATA"), "Mozilla", "Firefox")
 		dir, err := firefox.DefaultProfileDir(base)
@@ -69,6 +70,18 @@ func main() {
 		}
 		if *remove {
 			err = firefox.RemoveUserJS(dir)
+			if err == nil {
+				err = firefox.RemovePAC()
+			}
+		} else if *pac {
+			var pacPath string
+			pacPath, err = firefox.PACPath()
+			if err == nil {
+				err = firefox.WritePACAt(pacPath, *port)
+			}
+			if err == nil {
+				err = firefox.WritePACUserJS(dir, "file:///"+filepath.ToSlash(pacPath))
+			}
 		} else {
 			err = firefox.WriteUserJS(dir, *port)
 		}
