@@ -733,6 +733,19 @@ func TestProxyRefusesWhenIfaceMissing(t *testing.T) {
 		t.Fatal("must refuse when iface missing, never fall back")
 	}
 }
+
+func TestServeBindsIPv4ForLocalhost(t *testing.T) {
+	s := &Server{Listen: "localhost:10809", Egress: &dialer.Egress{Iface: loopbackName(t)}, Log: log.New(io.Discard, "", 0)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Serve(ctx)
+	time.Sleep(200 * time.Millisecond)
+	c, err := net.DialTimeout("tcp", "127.0.0.1:10809", 2*time.Second)
+	if err != nil {
+		t.Fatalf("localhost must bind 127.0.0.1: %v", err)
+	}
+	c.Close()
+}
 ```
 
 - [ ] **Step 2: 运行确认失败**
@@ -765,7 +778,11 @@ type Server struct {
 }
 
 func (s *Server) Serve(ctx context.Context) error {
-	ln, err := net.Listen("tcp", s.Listen)
+	listen := s.Listen
+	if host, port, err := net.SplitHostPort(listen); err == nil && host == "localhost" {
+		listen = net.JoinHostPort("127.0.0.1", port) // 用户裁决: localhost 归一化, 保证仅绑 127.0.0.1
+	}
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
@@ -773,7 +790,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		<-ctx.Done()
 		ln.Close()
 	}()
-	s.Log.Printf("listening %s egress iface %s", s.Listen, s.Egress.Iface)
+	s.Log.Printf("listening %s egress iface %s", listen, s.Egress.Iface)
 	for {
 		c, err := ln.Accept()
 		if err != nil {
