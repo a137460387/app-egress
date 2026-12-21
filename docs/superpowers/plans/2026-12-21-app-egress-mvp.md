@@ -500,7 +500,7 @@ git commit -m "feat: socks5 greeting/request/reply codec"
 
 **Interfaces:**
 - Consumes: `iface.Resolve(name) (net.IP, int, error)`
-- Produces: `dialer.Egress{Iface string}`；`(*Egress).Dial(ctx context.Context, network, addr string) (net.Conn, error)`；`dialer.ErrNoFallback` 语义=任何解析/拨号失败直接返回错误
+- Produces: `dialer.Egress{Iface string}`；`(*Egress).Dial(ctx context.Context, network, addr string) (net.Conn, error)`；语义=任何解析/拨号失败直接返回错误（无独立哨兵符号）
 
 - [ ] **Step 1: 写失败测试** `internal/dialer/dialer_test.go`
 
