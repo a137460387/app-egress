@@ -1,0 +1,59 @@
+# AppEgress 设计规格（MVP）
+
+日期：2026-12-21　状态：待用户审阅
+
+## 1. 目标
+
+- Windows 电脑：系统与其余应用走 WiFi；**火狐（默认 profile，全部窗口含隐私窗口）的浏览器流量走红米 K20 Pro 的 USB 网络共享**（手机卡流量）。
+- 手机飞行模式切换 IP 时，仅火狐出口变化，本机 WiFi 不受影响。
+- 形态：Go 单二进制 CLI + YAML 配置；无驱动、无管理员权限、不改系统路由表。
+
+## 2. 非目标（二期再做）
+
+- 透明按进程分流（WinDivert/WFP）、UDP/QUIC 代理、托盘 GUI、配置热加载、per-listener DNS、多应用规则。
+- 不做「仅隐私窗口走手机」：已查证火狐隐私窗口与普通窗口同 profile、同网络栈，仅任务栏 AUMID 分组不同（firefox 源码 `widget/windows/WinTaskbar.cpp` 的 `;PrivateBrowsingAUMID` 后缀），网络层不可区分。
+
+## 3. 架构
+
+组件（单进程 `appegress.exe`）：
+
+1. **config**：YAML，`listeners` 列表，每项 `{listen, iface, protocol: socks5}`；`iface` 用 Windows 网卡名（如「以太网 4」，即手机 Remote NDIS 网卡）。
+2. **iface 解析器**：每次新连接按网卡名解析当前 IPv4（`net.Interfaces`）；解析不到 → 拒绝该连接。
+3. **SOCKS5 服务端**：RFC1928，NO-AUTH + CONNECT；域名由代理侧解析（走系统 DNS）。
+4. **出口拨号器**：`net.Dialer{LocalAddr: 手机网卡IP}`，并在 `Control` 中设 `IP_UNICAST_IF` 双保险（是否必需由 spike 定）。
+5. **转发与日志**：双向 `io.Copy`；每连接记录时间/目标/出口 IP/字节数。
+
+数据流：火狐 → `127.0.0.1:1080`（SOCKS5）→ 代理拨号（绑手机 IP）→ 手机 NDIS 网卡 → 运营商网络。
+
+## 4. 核心前提与 spike（实现第 0 步）
+
+**待验证**：Windows 强主机模型下，绑定源 IP 是否强制流量从对应网卡出去。
+spike：Go 小程序分别绑 WiFi IP 与手机 IP 请求 ip.sb，对比出口公网 IP。若不成立，改用/叠加 Winsock `IP_UNICAST_IF`（Vista+ 支持，常量值以头文件为准）。spike 结论写入 README。
+
+## 5. 火狐侧配置（一次性，手动，README 给步骤）
+
+- 网络设置：手动代理，SOCKS5 `127.0.0.1:1080`，SOCKS v5，勾选「使用 SOCKS v5 时代理 DNS」。
+- 建议同改（防真实 IP 泄漏）：`media.peerconnection.enabled=false`（WebRTC 走 UDP 不经 SOCKS）、`network.http.http3.enabled=false`（QUIC 同理）。
+- 覆盖范围：浏览器内全部窗口（含隐私窗口）。火狐进程内不走代理的系统级调用不在保证范围。
+
+## 6. 错误处理
+
+- 网卡消失/IP 变化：每连接重解析；无 IP → 返回 SOCKS5 失败并记日志，**绝不回退 WiFi**。
+- 拨号失败/超时：返回 SOCKS5 错误码后关闭连接。
+- 配置错误（iface 不存在、端口占用）：启动即报错退出。
+- 监听仅绑定 `127.0.0.1`，不对外网开放。
+
+## 7. 测试
+
+- 单测：SOCKS5 握手/CONNECT/错误码；iface 解析逻辑。
+- 集成（需真机+手机）：`curl --socks5` 与直连各取公网 IP 对比；飞行模式换 IP 后出口跟随；拔线期间火狐断网且系统 WiFi 正常。
+- 无手机环境：用 `netsh` 给 loopback/网卡加辅助 IP，验证绑定与拒绝逻辑。
+
+## 8. 交付物
+
+`D:\code\Ai\app-egress`：Go 源码、`config.example.yaml`、README（火狐配置与验证步骤）、`scripts/verify.ps1`。
+
+## 9. 相关开源（2026-12-21 经 GitHub API 查证）
+
+intermux（23★，Windows 版 beta）、proxifyre（1750★，AGPL-3.0）、antlane（69★）、netch（18008★）、WinDivert（3391★）。
+定位差异：Windows 上稳定的「按应用直接绑网卡」仍是空档；MVP 先以代理式交付可用能力。
