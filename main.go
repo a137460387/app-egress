@@ -14,6 +14,7 @@ import (
 	"appegress/internal/config"
 	"appegress/internal/dialer"
 	"appegress/internal/proxy"
+	"appegress/internal/setupiface"
 )
 
 const version = "0.1.0"
@@ -27,6 +28,17 @@ func main() {
 	switch cmd {
 	case "run":
 		run()
+	case "setup-iface":
+		fs := flag.NewFlagSet("setup-iface", flag.ExitOnError)
+		phone := fs.String("phone", "", "phone NDIS iface name")
+		wlan := fs.String("wlan", "WLAN", "wifi iface name")
+		fs.Parse(os.Args[1:])
+		if *phone == "" {
+			log.Fatal("-phone required")
+		}
+		if err := setupiface.Run(*phone, *wlan, log.New(os.Stdout, "", log.LstdFlags)); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println("appegress", version)
 	default:
