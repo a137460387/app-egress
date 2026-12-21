@@ -14,6 +14,7 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 1080
 FALLBACK = len(sys.argv) > 3 and sys.argv[3] == 'fallback'
 _IP = None
 _LOCK = threading.Lock()
+FALLBACK_CONNS = []  # 空窗期建立的回退隧道; 手机恢复后主动掐断, 迫使客户端重建连接
 
 
 def resolve_ip(force=False):
@@ -107,6 +108,16 @@ def handle(client):
             out.settimeout(15)
             out.connect((host, port))
             out.settimeout(None)
+            FALLBACK_CONNS.append((client, out))
+        else:
+            while FALLBACK_CONNS:
+                fc, fu = FALLBACK_CONNS.pop()
+                print('[kill stale fallback tunnel]', flush=True)
+                for s in (fc, fu):
+                    try:
+                        s.close()
+                    except OSError:
+                        pass
         client.sendall(b'\x05\x00\x00\x01' + socket.inet_aton('0.0.0.0') + struct.pack('!H', 0))
         t = threading.Thread(target=relay, args=(client, out), daemon=True)
         t.start()
