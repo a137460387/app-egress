@@ -135,6 +135,34 @@ func TestWritePACUserJSPrefs(t *testing.T) {
 	}
 }
 
+func TestWritePACUserJSBacksUpForeign(t *testing.T) {
+	dir := t.TempDir()
+	userJS := filepath.Join(dir, UserJSName)
+	bak := filepath.Join(dir, bakName)
+	if err := os.WriteFile(userJS, []byte(foreignJS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePACUserJS(dir, "file:///C:/tmp/proxy.pac"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(bak)
+	if err != nil || string(b) != foreignJS {
+		t.Fatalf("bak=%q err=%v, want foreign content preserved", b, err)
+	}
+	b, err = os.ReadFile(userJS)
+	if err != nil || !strings.Contains(string(b), marker) {
+		t.Fatalf("user.js=%q err=%v, want PAC tool content", b, err)
+	}
+	// 再次覆盖(此时 user.js 为本工具所写): 不覆盖既有 bak
+	if err := WritePACUserJS(dir, "file:///C:/tmp/proxy2.pac"); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(bak)
+	if err != nil || string(b) != foreignJS {
+		t.Fatalf("bak must not be overwritten: %q err=%v", b, err)
+	}
+}
+
 func TestRemovePACIdempotent(t *testing.T) {
 	p := filepath.Join(t.TempDir(), PACName)
 	if err := WritePACAt(p, 1080); err != nil {

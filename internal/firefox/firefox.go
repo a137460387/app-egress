@@ -29,12 +29,13 @@ func DefaultProfileDir(base string) (string, error) {
 	return "", fmt.Errorf("no Default=Profiles/ entry in installs.ini")
 }
 
-func WriteUserJS(dir string, port int) error {
+// protectForeignUserJS 保护用户外来配置: user.js 存在且非本工具所写时先备份为 bak;
+// bak 已存在则不覆盖 bak。不存在或本工具所写则无操作。
+func protectForeignUserJS(dir string) error {
 	userJS := filepath.Join(dir, UserJSName)
 	old, err := os.ReadFile(userJS)
 	switch {
 	case err == nil && !strings.Contains(string(old), marker):
-		// 用户既有配置: 先备份再覆盖; bak 已存在则不覆盖 bak
 		bak := filepath.Join(dir, bakName)
 		if _, statErr := os.Stat(bak); os.IsNotExist(statErr) {
 			if err := os.WriteFile(bak, old, 0o644); err != nil {
@@ -44,6 +45,13 @@ func WriteUserJS(dir string, port int) error {
 			return statErr
 		}
 	case err != nil && !os.IsNotExist(err):
+		return err
+	}
+	return nil
+}
+
+func WriteUserJS(dir string, port int) error {
+	if err := protectForeignUserJS(dir); err != nil {
 		return err
 	}
 	content := fmt.Sprintf(`// AppEgress: 火狐全部流量走本地 SOCKS5 -> 手机 USB 共享网卡
@@ -56,7 +64,7 @@ user_pref("network.proxy.socks_remote_dns", true);
 user_pref("media.peerconnection.enabled", false);
 user_pref("network.http.http3.enabled", false);
 `, port)
-	return os.WriteFile(userJS, []byte(content), 0o644)
+	return os.WriteFile(filepath.Join(dir, UserJSName), []byte(content), 0o644)
 }
 
 const PACName = "proxy.pac"
@@ -78,6 +86,9 @@ func WritePACAt(path string, port int) error {
 }
 
 func WritePACUserJS(dir, pacURL string) error {
+	if err := protectForeignUserJS(dir); err != nil {
+		return err
+	}
 	content := fmt.Sprintf(`// AppEgress: PAC fail-open (代理不可达时直连, 会暴露 WiFi IP)
 // 删除本文件并重启火狐即恢复直连 (或 appegress init-firefox -remove)
 user_pref("network.proxy.type", 2);
