@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -51,18 +52,20 @@ func probe(client *http.Client) string {
 	if err != nil || resp.StatusCode != 200 {
 		return "断线"
 	}
-	return string(b)
+	return strings.TrimSpace(string(b))
 }
 
 func Run(cfg *config.Config, cfgPath string, icon []byte, logger *log.Logger) error {
+	ctx, cancel := context.WithCancel(context.Background())
 	ok, err := acquireSingleInstance()
 	if err != nil {
+		cancel()
 		return err
 	}
 	if !ok {
+		cancel()
 		return fmt.Errorf("AppEgress tray 已在运行")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	var servers []*proxy.Server
 	var wg sync.WaitGroup
 	for _, l := range cfg.Listeners {
@@ -123,7 +126,7 @@ func Run(cfg *config.Config, cfgPath string, icon []byte, logger *log.Logger) er
 		refresh := func() {
 			mStatus.SetTitle(fmt.Sprintf("代理:%s 系统:%s", probe(viaPhone), probe(direct)))
 		}
-		refresh()
+		go refresh()
 		go func() {
 			t := time.NewTicker(30 * time.Second)
 			defer t.Stop()
