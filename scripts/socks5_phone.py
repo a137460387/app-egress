@@ -1,6 +1,7 @@
 """临时验证链路: 最小 SOCKS5 代理, 出口绑定手机网卡。
-用法: python -I socks5_phone.py <网卡名> [port]
-仅监听 127.0.0.1; 出口 IP 按网卡名解析, 绑定/拨号失败时自动重解析(应对手机换 IP)。"""
+用法: python -I socks5_phone.py <网卡名> [port] [fallback]
+仅监听 127.0.0.1; 出口 IP 按网卡名解析, 绑定/拨号失败时自动重解析(应对手机换 IP)。
+带 fallback 参数时: 手机不可用则回退直连(WiFi), 会暴露 WiFi IP; 不带则断网保护。"""
 import re
 import socket
 import struct
@@ -10,6 +11,7 @@ import threading
 
 IFACE = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 1080
+FALLBACK = len(sys.argv) > 3 and sys.argv[3] == 'fallback'
 _IP = None
 _LOCK = threading.Lock()
 
@@ -95,7 +97,16 @@ def handle(client):
             client.sendall(b'\x05\x08\x00\x01' + b'\x00' * 6)
             return
         port = struct.unpack('!H', read_exact(client, 2))[0]
-        out = dial(host, port)
+        try:
+            out = dial(host, port)
+        except Exception as e:
+            if not FALLBACK:
+                raise
+            print(f'[fallback->WiFi] {type(e).__name__}: {e}', flush=True)
+            out = socket.socket()
+            out.settimeout(15)
+            out.connect((host, port))
+            out.settimeout(None)
         client.sendall(b'\x05\x00\x00\x01' + socket.inet_aton('0.0.0.0') + struct.pack('!H', 0))
         t = threading.Thread(target=relay, args=(client, out), daemon=True)
         t.start()
@@ -121,7 +132,7 @@ if __name__ == '__main__':
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', PORT))
     srv.listen(128)
-    print(f'socks5 on 127.0.0.1:{PORT}, egress iface {IFACE} ip {resolve_ip()}', flush=True)
+    print(f'socks5 on 127.0.0.1:{PORT}, egress iface {IFACE}, fallback={FALLBACK}', flush=True)
     while True:
         c, _ = srv.accept()
         threading.Thread(target=handle, args=(c,), daemon=True).start()

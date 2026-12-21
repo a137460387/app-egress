@@ -607,10 +607,41 @@ git commit -m "feat: egress dialer binds source IP and IP_UNICAST_IF"
 
 **Files:**
 - Create: `internal/proxy/proxy.go`, `internal/proxy/proxy_test.go`
+- Modify: `internal/config/config.go`（Listener 加 `Fallback bool`）、`internal/config/config_test.go`
 
 **Interfaces:**
-- Consumes: `socks5.*`（Task 3）、`dialer.Egress.Dial`（Task 4）
-- Produces: `proxy.Server{Listen string; Egress *dialer.Egress; Log *log.Logger}`；`(*Server).Serve(ctx context.Context) error`
+- Consumes: `socks5.*`（Task 3）、`dialer.Egress.Dial`（Task 4）、`config.Listener{Listen, Iface, Protocol string; Fallback bool}`
+- Produces: `proxy.Server{Listen string; Egress *dialer.Egress; Fallback bool; Log *log.Logger}`；`(*Server).Serve(ctx context.Context) error`
+
+- [ ] **Step 0: config 加 fallback 字段（用户裁决 2026-12-22）**
+
+`internal/config/config.go` 的 Listener 结构改为：
+
+```go
+type Listener struct {
+	Listen   string `yaml:"listen"`
+	Iface    string `yaml:"iface"`
+	Protocol string `yaml:"protocol"`
+	Fallback bool   `yaml:"fallback"`
+}
+```
+
+`internal/config/config_test.go` 追加：
+
+```go
+func TestLoadFallback(t *testing.T) {
+	c, err := Load(write(t, "listeners:\n  - listen: 127.0.0.1:1080\n    iface: x\n    protocol: socks5\n    fallback: true\n"))
+	if err != nil || !c.Listeners[0].Fallback {
+		t.Fatalf("fallback parse: %+v err=%v", c, err)
+	}
+	c2, err := Load(write(t, "listeners:\n  - listen: 127.0.0.1:1080\n    iface: x\n    protocol: socks5\n"))
+	if err != nil || c2.Listeners[0].Fallback {
+		t.Fatalf("default must be false: %+v err=%v", c2, err)
+	}
+}
+```
+
+Run: `go test ./internal/config/` → 先 FAIL（字段不存在）后 PASS。
 
 - [ ] **Step 1: 写失败测试** `internal/proxy/proxy_test.go`
 
@@ -746,6 +777,41 @@ func TestServeBindsIPv4ForLocalhost(t *testing.T) {
 	}
 	c.Close()
 }
+
+func TestProxyFallbackWhenIfaceMissing(t *testing.T) {
+	tln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tln.Close()
+	go func() {
+		c, err := tln.Accept()
+		if err == nil {
+			io.Copy(c, c)
+			c.Close()
+		}
+	}()
+	pln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := pln.Addr().String()
+	pln.Close()
+	s := &Server{Listen: addr, Egress: &dialer.Egress{Iface: "no-such-iface-xyz"}, Fallback: true, Log: log.New(io.Discard, "", 0)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Serve(ctx)
+	time.Sleep(200 * time.Millisecond)
+
+	c := socksConnect(t, addr, "127.0.0.1", uint16(tln.Addr().(*net.TCPAddr).Port))
+	defer c.Close()
+	c.Write([]byte("ping"))
+	buf := make([]byte, 4)
+	io.ReadFull(c, buf)
+	if !bytes.Equal(buf, []byte("ping")) {
+		t.Fatalf("fallback echo=%q", buf)
+	}
+}
 ```
 
 - [ ] **Step 2: 运行确认失败**
@@ -772,9 +838,10 @@ import (
 )
 
 type Server struct {
-	Listen string
-	Egress *dialer.Egress
-	Log    *log.Logger
+	Listen   string
+	Egress   *dialer.Egress
+	Fallback bool
+	Log      *log.Logger
 }
 
 func (s *Server) Serve(ctx context.Context) error {
@@ -831,6 +898,10 @@ func (s *Server) handle(client net.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	up, err := s.Egress.Dial(ctx, "tcp", target)
 	cancel()
+	if err != nil && s.Fallback {
+		s.Log.Printf("FALLBACK %s via WiFi: %v", target, err)
+		up, err = net.DialTimeout("tcp", target, 15*time.Second)
+	}
 	if err != nil {
 		s.Log.Printf("REFUSE %s via %s: %v", target, s.Egress.Iface, err)
 		socks5.Reply(client, socks5.RepGeneralFail)
@@ -883,6 +954,7 @@ listeners:
   - listen: 127.0.0.1:1080
     iface: "以太网 9"
     protocol: socks5
+    fallback: false   # true=手机不可用时回退WiFi(会暴露WiFi IP); 默认断网保护
 ```
 
 - [ ] **Step 2: 实现** `main.go`
@@ -940,7 +1012,7 @@ func run() {
 		wg.Add(1)
 		go func(l config.Listener) {
 			defer wg.Done()
-			s := &proxy.Server{Listen: l.Listen, Egress: &dialer.Egress{Iface: l.Iface}, Log: logger}
+			s := &proxy.Server{Listen: l.Listen, Egress: &dialer.Egress{Iface: l.Iface}, Fallback: l.Fallback, Log: logger}
 			if err := s.Serve(ctx); err != nil {
 				logger.Printf("listener %s: %v", l.Listen, err)
 				stop()
