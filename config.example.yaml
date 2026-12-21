@@ -1,0 +1,6 @@
+# 出口网卡名用 Get-NetAdapter 查看; 手机 USB 共享通常为 "以太网 N"(Remote NDIS)
+listeners:
+  - listen: 127.0.0.1:1080
+    iface: "以太网 9"
+    protocol: socks5
+    fallback: false   # true=手机不可用时回退WiFi(会暴露WiFi IP); 默认断网保护
