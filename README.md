@@ -10,6 +10,11 @@ Windows 按应用选出口网卡：火狐走手机 USB 共享（手机卡流量�
 4. `.\appegress.exe init-firefox`；完全重启火狐。
 5. 验收：`powershell -File scripts/verify.ps1`（两出口 IP 必须不同）；火狐 ip.cn=手机IP，Edge=WiFi IP。
 
+## 托盘常驻与登录自启
+`.\appegress.exe tray -c config.yaml`：托盘图标 + 同进程代理。菜单：出口状态行（30s 刷新）、
+fallback 开关（仅本次会话）、登录时自启开关（写 HKCU Run，勾一次持久）、退出。
+单实例：重复启动会被拒绝。退出托盘即停止代理。
+
 ## 行为约定
 - 手机换 IP：每连接按网卡名重解析，自愈，无需重启。
 - 手机断线/网卡消失：默认配置下火狐连接被拒绝，**绝不回退 WiFi**；系统 WiFi 不受影响。

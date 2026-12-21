@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"flag"
 	"fmt"
 	"log"
@@ -17,9 +18,13 @@ import (
 	"appegress/internal/firefox"
 	"appegress/internal/proxy"
 	"appegress/internal/setupiface"
+	"appegress/internal/tray"
 )
 
 const version = "0.1.0"
+
+//go:embed assets/tray.ico
+var trayIcon []byte
 
 func main() {
 	cmd := "run"
@@ -30,6 +35,17 @@ func main() {
 	switch cmd {
 	case "run":
 		run()
+	case "tray":
+		fs := flag.NewFlagSet("tray", flag.ExitOnError)
+		cfgPath := fs.String("c", "config.yaml", "config file")
+		fs.Parse(os.Args[1:])
+		cfg, err := config.Load(*cfgPath)
+		if err != nil {
+			log.Fatalf("config: %v", err)
+		}
+		if err := tray.Run(cfg, *cfgPath, trayIcon, log.New(os.Stdout, "", log.LstdFlags)); err != nil {
+			log.Fatal(err)
+		}
 	case "setup-iface":
 		fs := flag.NewFlagSet("setup-iface", flag.ExitOnError)
 		phone := fs.String("phone", "", "phone NDIS iface name")
