@@ -546,13 +546,27 @@ func TestDialViaLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !c.LocalAddr().(*net.TCPAddr).IP.IsLoopback() {
+		t.Fatalf("source not bound to loopback iface: %v", c.LocalAddr())
+	}
 	c.Close()
 }
 
 func TestDialMissingIfaceFails(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			c.Close()
+		}
+	}()
 	e := &Egress{Iface: "no-such-iface-xyz"}
-	if _, err := e.Dial(context.Background(), "tcp", "127.0.0.1:1"); err == nil {
-		t.Fatal("expected error, must not fall back")
+	if _, err := e.Dial(context.Background(), "tcp", ln.Addr().String()); err == nil {
+		t.Fatal("expected error against LIVE listener, must not fall back")
 	}
 }
 ```
