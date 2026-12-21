@@ -3,7 +3,9 @@ package autostart
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 const (
@@ -12,7 +14,11 @@ const (
 )
 
 func reg(args ...string) error {
-	out, err := exec.Command("reg", args...).CombinedOutput()
+	exe := "reg"
+	if root := os.Getenv("SystemRoot"); root != "" {
+		exe = filepath.Join(root, "System32", "reg.exe")
+	}
+	out, err := exec.Command(exe, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("reg %v: %w\n%s", args, err, out)
 	}
