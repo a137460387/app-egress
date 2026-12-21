@@ -1,6 +1,6 @@
 # AppEgress 设计规格（MVP）
 
-日期：2026-12-21　状态：待用户审阅
+日期：2026-12-21　状态：临时链路已端到端验证，待 Go 正式实现
 
 ## 1. 目标
 
@@ -42,11 +42,11 @@
 
 **实测陷阱**：`Set-NetIPInterface` 改跃点后路由表数值立即正确，但 TCP/IP 栈可能仍按旧选路转发（本次实测跃点 10/500 后默认出口仍为手机）；**重连 WLAN（disable/enable 后 `netsh wlan connect`）才生效**。`setup-iface` 必须包含 WLAN 重连与出口复测，不能只改跃点。
 
-## 5. 火狐侧配置（一次性，手动，README 给步骤）
+## 5. 火狐侧配置（已实施并验证）
 
-- 网络设置：手动代理，SOCKS5 `127.0.0.1:1080`，SOCKS v5，勾选「使用 SOCKS v5 时代理 DNS」。
-- 建议同改（防真实 IP 泄漏）：`media.peerconnection.enabled=false`（WebRTC 走 UDP 不经 SOCKS）、`network.http.http3.enabled=false`（QUIC 同理）。
-- 覆盖范围：浏览器内全部窗口（含隐私窗口）。火狐进程内不走代理的系统级调用不在保证范围。
+方式：向当前 profile（`installs.ini` 的 Default，实测 `<profile目录>`）写 `user.js`，重启火狐生效；删除 user.js 再重启即恢复直连。正式 Go 版提供 `init-firefox` 子命令自动写/撤。
+写入项：`network.proxy.type=1`、`socks=127.0.0.1`、`socks_port=1080`、`socks_version=5`、`socks_remote_dns=true`、`media.peerconnection.enabled=false`、`network.http.http3.enabled=false`。
+已确认无扩展持 proxy 权限抢占配置。覆盖范围：浏览器内全部窗口（含隐私窗口）。火狐进程内不走代理的系统级调用不在保证范围。
 
 ## 6. 错误处理
 
@@ -57,6 +57,7 @@
 
 ## 7. 测试
 
+- **端到端实测（2026-12-21，用户截图确认）**：Edge 出口 `<WiFi公网IP>`（WiFi）与火狐出口 `<手机公网IP-A>`（手机）同时成立；链路 = `scripts/socks5_phone.py`（临时）+ profile `user.js`。
 - 单测：SOCKS5 握手/CONNECT/错误码；iface 解析逻辑。
 - 集成（需真机+手机）：`curl --socks5` 与直连各取公网 IP 对比；`setup-iface` 后直连出口仍为 WiFi（托盘图标不变）；飞行模式换 IP 后出口跟随；拔线期间火狐断网且系统 WiFi 正常。
 - 无手机环境：用 `netsh` 给 loopback/网卡加辅助 IP，验证绑定与拒绝逻辑。
