@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os/exec"
 	"regexp"
@@ -23,7 +24,8 @@ func ps(script string) (string, error) {
 }
 
 func currentSSID() (string, error) {
-	out, err := sh("netsh", "wlan", "show", "interfaces")
+	// zh-CN 下 netsh 默认输出 GBK, 先 chcp 65001 取 UTF-8 再解析
+	out, err := sh("cmd", "/c", "chcp 65001 >nul & netsh wlan show interfaces")
 	if err != nil {
 		return "", err
 	}
@@ -40,8 +42,18 @@ func egressIP(client *http.Client) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("ip.sb HTTP %d", resp.StatusCode)
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64))
-	return strings.TrimSpace(string(b)), err
+	if err != nil {
+		return "", err
+	}
+	ip := strings.TrimSpace(string(b))
+	if net.ParseIP(ip) == nil {
+		return "", fmt.Errorf("ip.sb 返回非 IP 内容: %q", ip)
+	}
+	return ip, nil
 }
 
 // Run 调跃点 -> 重连 WLAN(刷新栈选路) -> 复测双出口。需管理员。
@@ -51,8 +63,8 @@ func Run(phoneIface, wlanIface string, logger *log.Logger) error {
 		return err
 	}
 	for _, script := range []string{
-		fmt.Sprintf(`Set-NetIPInterface -InterfaceAlias '%s' -InterfaceMetric 500`, phoneIface),
-		fmt.Sprintf(`Set-NetIPInterface -InterfaceAlias '%s' -InterfaceMetric 10`, wlanIface),
+		fmt.Sprintf(`Set-NetIPInterface -InterfaceAlias '%s' -InterfaceMetric 500`, strings.ReplaceAll(phoneIface, "'", "''")),
+		fmt.Sprintf(`Set-NetIPInterface -InterfaceAlias '%s' -InterfaceMetric 10`, strings.ReplaceAll(wlanIface, "'", "''")),
 	} {
 		if out, err := ps(script); err != nil {
 			return fmt.Errorf("%s: %v\n%s (需管理员 PowerShell)", script, err, out)

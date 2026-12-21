@@ -45,3 +45,84 @@ func TestWriteRemoveUserJS(t *testing.T) {
 		t.Fatal("user.js should be gone")
 	}
 }
+
+const foreignJS = "user_pref(\"browser.startup.homepage\", \"https://example.com\");\n"
+
+func TestWriteUserJSBacksUpForeign(t *testing.T) {
+	dir := t.TempDir()
+	userJS := filepath.Join(dir, UserJSName)
+	bak := filepath.Join(dir, bakName)
+	if err := os.WriteFile(userJS, []byte(foreignJS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteUserJS(dir, 1080); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(bak)
+	if err != nil || string(b) != foreignJS {
+		t.Fatalf("bak=%q err=%v, want foreign content preserved", b, err)
+	}
+	b, err = os.ReadFile(userJS)
+	if err != nil || !strings.Contains(string(b), marker) {
+		t.Fatalf("user.js=%q err=%v, want tool content", b, err)
+	}
+	// 再次覆盖(此时 user.js 为本工具所写): 不产生新 bak, 也不覆盖既有 bak
+	if err := WriteUserJS(dir, 1081); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(bak)
+	if err != nil || string(b) != foreignJS {
+		t.Fatalf("bak must not be overwritten: %q err=%v", b, err)
+	}
+}
+
+func TestRemoveRestoresBackupAndIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	userJS := filepath.Join(dir, UserJSName)
+	bak := filepath.Join(dir, bakName)
+	if err := os.WriteFile(userJS, []byte(foreignJS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteUserJS(dir, 1080); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveUserJS(dir); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(userJS)
+	if err != nil || string(b) != foreignJS {
+		t.Fatalf("restore: user.js=%q err=%v, want foreign content", b, err)
+	}
+	if _, err := os.Stat(bak); !os.IsNotExist(err) {
+		t.Fatal("bak should be gone after restore")
+	}
+	// 二次 remove: 幂等且不得破坏已还原的用户配置
+	if err := RemoveUserJS(dir); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(userJS)
+	if err != nil || string(b) != foreignJS {
+		t.Fatalf("second remove must keep restored file: %q err=%v", b, err)
+	}
+}
+
+func TestWriteOwnUserJSNoBak(t *testing.T) {
+	dir := t.TempDir()
+	for _, port := range []int{1080, 1081} {
+		if err := WriteUserJS(dir, port); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, bakName)); !os.IsNotExist(err) {
+			t.Fatal("tool-written user.js must not produce bak")
+		}
+	}
+	if err := RemoveUserJS(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveUserJS(dir); err != nil {
+		t.Fatalf("second remove must be idempotent: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, UserJSName)); !os.IsNotExist(err) {
+		t.Fatal("user.js should be gone")
+	}
+}

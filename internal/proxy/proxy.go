@@ -118,7 +118,7 @@ func (s *Server) handle(client net.Conn) {
 		egressLabel = "default(WiFi)"
 	}
 	if err != nil {
-		s.Log.Printf("REFUSE %s via %s: %v", target, s.Egress.Iface, err)
+		s.Log.Printf("REFUSE %s via %s: %v", target, egressLabel, err)
 		socks5.Reply(client, socks5.RepGeneralFail)
 		return
 	}
@@ -134,5 +134,5 @@ func (s *Server) handle(client net.Conn) {
 	go func() { defer wg.Done(); io.Copy(uc, cc); closeWrite(up) }()
 	go func() { defer wg.Done(); io.Copy(cc, uc); closeWrite(client) }()
 	wg.Wait()
-	s.Log.Printf("OK %s via %s bytes=%d/%d", target, egressLabel, cc.n.Load(), uc.n.Load())
+	s.Log.Printf("OK %s via %s bytes=%d", target, egressLabel, cc.n.Load()+uc.n.Load())
 }
