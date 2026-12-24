@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -27,6 +28,24 @@ const version = "0.1.0"
 //go:embed assets/tray.ico
 var trayIcon []byte
 
+// trayLogger 同时写 stdout 与 %AppData%\AppEgress\tray.log, 便于 autostart 无窗口时的排障
+func trayLogger() *log.Logger {
+	std := log.New(os.Stdout, "", log.LstdFlags)
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return std
+	}
+	dir := filepath.Join(d, "AppEgress")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return std
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "tray.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return std
+	}
+	return log.New(io.MultiWriter(os.Stdout, f), "", log.LstdFlags)
+}
+
 func main() {
 	cmd := "run"
 	if len(os.Args) > 1 && len(os.Args[1]) > 0 && os.Args[1][0] != '-' {
@@ -41,12 +60,15 @@ func main() {
 		cfgPath := fs.String("c", "config.yaml", "config file")
 		fs.Parse(os.Args[1:])
 		cfg, err := config.Load(*cfgPath)
+		logger := trayLogger()
+		logger.Printf("tray starting: %s", *cfgPath)
 		if err != nil {
-			log.Fatalf("config: %v", err)
+			logger.Fatalf("config: %v", err)
 		}
-		if err := tray.Run(cfg, *cfgPath, trayIcon, log.New(os.Stdout, "", log.LstdFlags)); err != nil {
-			log.Fatal(err)
+		if err := tray.Run(cfg, *cfgPath, trayIcon, logger); err != nil {
+			logger.Fatalf("tray exited: %v", err)
 		}
+		logger.Printf("tray stopped cleanly")
 	case "setup-iface":
 		fs := flag.NewFlagSet("setup-iface", flag.ExitOnError)
 		phone := fs.String("phone", "", "phone NDIS iface name")
